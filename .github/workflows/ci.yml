@@ -79,19 +79,19 @@ jobs:
           else
             cargo zigbuild --locked --release --target ${{ matrix.target }}
           fi
-          mkdir dist
-          cp target/${{ matrix.target }}/release/eap-proxy dist/eap-proxy-${{ matrix.target }}
-          ls -l dist
+          mkdir out
+          cp target/${{ matrix.target }}/release/eap-proxy out/eap-proxy-${{ matrix.target }}
+          ls -l out
       - name: Check it's static
         run: |
-          f=dist/eap-proxy-${{ matrix.target }}
+          f=out/eap-proxy-${{ matrix.target }}
           file "$f"
           if readelf -l "$f" | grep -q INTERP || readelf -d "$f" | grep -q NEEDED; then
             echo "::error::$f is dynamically linked"; exit 1
           fi
       - name: Smoke test
         run: |
-          f=dist/eap-proxy-${{ matrix.target }}
+          f=out/eap-proxy-${{ matrix.target }}
           if [ -n "${{ matrix.qemu }}" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
             qemu-${{ matrix.qemu }}-static "$f" --version
@@ -104,11 +104,11 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          EAP_PROXY_BIN="$PWD/dist/eap-proxy-${{ matrix.target }}" sh tests/run.sh
+          EAP_PROXY_BIN="$PWD/out/eap-proxy-${{ matrix.target }}" sh tests/run.sh
       - uses: actions/upload-artifact@v7
         with:
           name: eap-proxy-${{ matrix.target }}
-          path: dist/eap-proxy-${{ matrix.target }}
+          path: out/eap-proxy-${{ matrix.target }}
           if-no-files-found: error
 
   release:
@@ -123,13 +123,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          path: dist
+          path: out
           merge-multiple: true
-      - run: cd dist && sha256sum eap-proxy-* > SHA256SUMS && cat SHA256SUMS
+      - run: cd out && sha256sum eap-proxy-* > SHA256SUMS && cat SHA256SUMS
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/eap-proxy-*
+          subject-path: out/eap-proxy-*
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
