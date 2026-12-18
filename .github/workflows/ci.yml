@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Ubuntu's AppArmor blocks unprivileged user namespaces, which tests/run.sh uses instead of root.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: sh tests/run.sh
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, qemu: '' }
+          - { target: i686-unknown-linux-musl, qemu: '' }
+          - { target: aarch64-unknown-linux-musl, qemu: aarch64 }
+          - { target: armv7-unknown-linux-musleabihf, qemu: arm }
+          - { target: armv7-unknown-linux-musleabi, qemu: arm }
+          - { target: arm-unknown-linux-musleabihf, qemu: arm }
+          - { target: armv5te-unknown-linux-musleabi, qemu: arm }
+          - { target: riscv64gc-unknown-linux-musl, qemu: riscv64 }
+          # Tier 3: no prebuilt std, so nightly builds it.
+          - { target: mips-unknown-linux-musl, qemu: mips, tier3: true }
+          - { target: mipsel-unknown-linux-musl, qemu: mipsel, tier3: true }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !matrix.tier3 }}
+        with:
+          targets: ${{ matrix.target }}
+      - uses: dtolnay/rust-toolchain@nightly
+        if: ${{ matrix.tier3 }}
+        with:
+          components: rust-src
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build
+        run: |
+          if [ "${{ matrix.tier3 }}" = true ]; then
+            cargo +nightly zigbuild --locked --release --target ${{ matrix.target }} -Zbuild-std=std,panic_abort
+          else
+            cargo zigbuild --locked --release --target ${{ matrix.target }}
+          fi
+          mkdir dist
+          cp target/${{ matrix.target }}/release/eap-proxy dist/eap-proxy-${{ matrix.target }}
+          ls -l dist
+      - name: Check it's static
+        run: |
+          f=dist/eap-proxy-${{ matrix.target }}
+          file "$f"
+          if readelf -l "$f" | grep -q INTERP || readelf -d "$f" | grep -q NEEDED; then
+            echo "::error::$f is dynamically linked"; exit 1
+          fi
+      - name: Smoke test
+        run: |
+          f=dist/eap-proxy-${{ matrix.target }}
+          if [ -n "${{ matrix.qemu }}" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
+            qemu-${{ matrix.qemu }}-static "$f" --version
+            qemu-${{ matrix.qemu }}-static "$f" --help >/dev/null
+          else
+            "$f" --version
+            "$f" --help >/dev/null
+          fi
+      - name: Integration tests on the release binary
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          EAP_PROXY_BIN="$PWD/dist/eap-proxy-${{ matrix.target }}" sh tests/run.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eap-proxy-${{ matrix.target }}
+          path: dist/eap-proxy-${{ matrix.target }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum eap-proxy-* > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/eap-proxy-*
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

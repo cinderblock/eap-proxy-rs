@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt / Turris OS init script for eap-proxy (procd). Install the binary as /usr/bin/eap-proxy and this file as
+# /etc/init.d/eap-proxy (mode 0755), set the ports below, then: /etc/init.d/eap-proxy enable && /etc/init.d/eap-proxy start
+# Logs: logread -e eap-proxy
+
+START=19
+USE_PROCD=1
+
+WAN_PORT=eth1        # the port with the fiber or ONT
+ROUTER_PORT=eth2     # the port cabled to the AT&T gateway's WAN port
+EXTRA_ARGS=""        # any other options, e.g. --when-wan-up responses
+
+start_service() {
+	procd_open_instance
+	# logd adds its own timestamps. DSA ports and VLANs can appear late at boot.
+	procd_set_param command /usr/bin/eap-proxy --timestamps never --wait-ifaces 60 $EXTRA_ARGS "$WAN_PORT" "$ROUTER_PORT"
+	procd_set_param respawn 3600 10 0
+	procd_set_param stderr 1
+	procd_close_instance
+}

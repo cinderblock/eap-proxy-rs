@@ -1,0 +1,35 @@
+# systemd unit for eap-proxy. Install the binary as /usr/local/bin/eap-proxy, this file as
+# /etc/systemd/system/eap-proxy.service, and the ports in /etc/default/eap-proxy:
+#
+#   EAP_PROXY_WAN_PORT=eth2
+#   EAP_PROXY_ROUTER_PORT=eth1
+#   # any other option, e.g. EAP_PROXY_WHEN_WAN_UP=responses
+#
+# then: systemctl daemon-reload && systemctl enable --now eap-proxy
+# On UniFi OS, keep the binary under /data (it survives firmware updates) and point ExecStart there.
+
+[Unit]
+Description=Relay AT&T's 802.1X between the fiber and the AT&T gateway
+Documentation=https://github.com/cinderblock/eap-proxy-rs
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=notify
+EnvironmentFile=/etc/default/eap-proxy
+ExecStart=/usr/local/bin/eap-proxy --wait-ifaces 60
+Restart=always
+RestartSec=10
+WatchdogSec=90
+RuntimeDirectory=eap-proxy
+# Packet sockets, pings, and SO_BINDTODEVICE need CAP_NET_RAW, and nothing else.
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
