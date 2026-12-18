@@ -24,15 +24,16 @@ GitHub build attestations (`gh attestation verify eap-proxy-<target> --repo cind
 | `i686-unknown-linux-musl`        | old 32-bit x86                                               |
 | `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5 |
 | `armv7-unknown-linux-musleabihf` | Turris Omnia, Raspberry Pi 2, most 32-bit ARM OpenWrt        |
-| `armv7-unknown-linux-musleabi`   | 32-bit ARM OpenWrt builds without hardware float             |
+| `armv7-unknown-linux-musleabi`   | ARMv7 CPUs without a floating-point unit                     |
 | `arm-unknown-linux-musleabihf`   | ARMv6: Raspberry Pi Zero/1                                   |
 | `armv5te-unknown-linux-musleabi` | old ARM routers                                              |
 | `riscv64gc-unknown-linux-musl`   | RISC-V boards                                                |
-| `mips-unknown-linux-musl`        | big-endian MIPS: OpenWrt ath79, EdgeRouter Lite/X            |
-| `mipsel-unknown-linux-musl`      | little-endian MIPS: OpenWrt ramips (MT7621)                  |
+| `mips-unknown-linux-musl`        | big-endian MIPS: OpenWrt ath79, EdgeRouter Lite              |
+| `mipsel-unknown-linux-musl`      | little-endian MIPS: OpenWrt ramips (MT7621), EdgeRouter X    |
 
-`uname -m` tells you which: `x86_64`, `aarch64`, `armv7l`, `mips`, and so on. `opkg print-architecture` on OpenWrt says
-whether a 32-bit ARM or MIPS build uses hardware float.
+`uname -m` narrows it down: `x86_64`, `aarch64`, `armv7l`, `mips`, and so on. It says `mips` for both byte orders. The
+wrong one fails with an exec format error, so if `eap-proxy-<target> --version` fails, try the other. The binaries are
+static, so your system's libc and float ABI don't matter, only the CPU and kernel.
 
 ## Setup
 

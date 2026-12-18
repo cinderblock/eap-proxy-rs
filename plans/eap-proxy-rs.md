@@ -72,7 +72,39 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 8. [ ] Gemini 4 Neon rewrites the README and reviews the two link sentences. Its quota was used up on 2026-12-18; a
    message to the thread is scheduled for 2026-12-19 2:00 PM PST (22:00Z).
 
+9. [ ] Picking the right binary: proposal below, waiting on Neon's input (same scheduled message), then Cameron's yes.
+
+## Proposal: picking the right binary (draft, not built)
+
+Cameron's idea (2026-12-18): a longer README section or a `.sh` tool that finds the right binary, test-runs it, and tries
+a few in succession from specific to generic.
+
+1. **`eap-proxy --self-test`**: no port names needed, sends nothing on any port, exits 0 or says what failed. Exercises
+   what the relay needs: an `AF_PACKET` socket on `lo` with the BPF filter, a netlink route dump, the raw ICMP socket,
+   and the clock. `--version` alone only proves the binary loads: a CPU that's too old can still die later (SIGILL),
+   and a kernel can lack packet sockets.
+2. **`pick-binary.sh`**: POSIX sh, must run under BusyBox ash. `uname -m` gives an ordered candidate list, and the first
+   one to pass `--self-test` wins. It prints the target and leaves the binary in the current directory. It doesn't
+   install anything, start a service, or touch a port.
+   - `x86_64`: x86_64, i686. `i?86`: i686. `aarch64`: aarch64, armv7 hf, armv7, armv5te. `riscv64`: riscv64gc.
+   - `armv7l`/`armv8l`: armv7 hf, armv7, armv5te. `armv6l`: arm hf, armv5te. `armv5*`: armv5te.
+   - `mips`/`mips64`: both byte orders, since `uname -m` doesn't say which. The wrong one fails to exec.
+   - The fallbacks matter: a 64-bit CPU may run a 32-bit kernel, some ARMv7 chips have no FPU, and armv5te relies on
+     kernel helpers that some newer ARM kernels leave out.
+3. **README:** a short section: run the script, or use the table and `--self-test` by hand.
+
+Download is verified against `SHA256SUMS`, and TLS is never skipped. The script needs a published release, because CI
+artifacts need a GitHub login. `--self-test` doesn't.
+
+Questions for Neon:
+1. Download candidates one by one, or ship one tarball with all of them (about 4 MB, works offline, fewer TLS problems)?
+2. Should `--self-test` fail, or only warn, when it isn't root and can't open raw sockets?
+3. Is the script worth it over the table plus `--self-test`?
+
 ## Findings
+
+- **README had the MIPS and float advice wrong** (fixed 2026-12-18): the EdgeRouter X is little-endian (MT7621), and both
+  MIPS builds are soft-float (`rustc --print target-spec-json`: `+mips32r2,+soft-float`). They need a MIPS32r2 CPU.
 
 - **CI gotchas:** `mkdir dist` collided with the repo's `dist/` service files (output now in `out/`); the runner image
   no longer has `qemu-user-static` ("has no installation candidate"), `qemu-user` works.
