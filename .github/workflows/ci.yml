@@ -93,9 +93,9 @@ jobs:
         run: |
           f=out/eap-proxy-${{ matrix.target }}
           if [ -n "${{ matrix.qemu }}" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
-            qemu-${{ matrix.qemu }}-static "$f" --version
-            qemu-${{ matrix.qemu }}-static "$f" --help >/dev/null
+            sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user >/dev/null
+            qemu-${{ matrix.qemu }} "$f" --version
+            qemu-${{ matrix.qemu }} "$f" --help >/dev/null
           else
             "$f" --version
             "$f" --help >/dev/null
