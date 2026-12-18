@@ -64,10 +64,15 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 3. [x] Unit tests (25) and integration suite (25) green in WSL.
 4. [x] CI: fmt, clippy, tests, zigbuild for every target, static and QEMU checks; release on tag with checksums and
        attestations.
-5. [ ] Create the GitHub repo, push, watch CI. (current) Tag v0.1.0 only after a run on real hardware.
-6. [ ] README; link from the blog post and the Python fork.
+5. [x] Repo https://github.com/cinderblock/eap-proxy-rs (public). CI green 2026-12-18 2:56 AM PST (10:56Z), run
+       50279825772: all 10 targets build static and run under QEMU; ~340-420 KiB per binary as zipped artifacts.
+6. [ ] Run on real hardware (current), then tag v0.1.0 for the first release.
+7. [ ] Link from the blog post and the Python fork (needs a yes: public content).
 
 ## Findings
+
+- **CI gotchas:** `mkdir dist` collided with the repo's `dist/` service files (output now in `out/`); the runner image
+  no longer has `qemu-user-static` ("has no installation candidate"), `qemu-user` works.
 
 - **A socket bound to EtherType 0x888E never sees VLAN tags.** The kernel moves the tag into skb metadata, delivers to
   `ETH_P_ALL` taps, then clears the tag (VID 0, or a VID with no VLAN device) before protocol-bound sockets get the
