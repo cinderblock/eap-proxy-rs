@@ -1,5 +1,6 @@
 //! Command line. Every option also reads `EAP_PROXY_<NAME>` from the environment, except the ones that are only for
-//! debugging and could take the line down if forgotten in an environment file (`--dry-run`, `--drop-from-wan`).
+//! debugging and could take the line down if forgotten in an environment file (`--dry-run`, `--drop-from-wan`), and
+//! `-v`/`-q` (`EAP_PROXY_LOG_LEVEL` covers those).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

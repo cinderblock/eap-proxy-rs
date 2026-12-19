@@ -69,43 +69,74 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 6. [ ] Run on real hardware (current), then tag v0.1.0 for the first release.
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both say it hasn't run on
    real hardware yet: drop that wording after step 6.
-8. [ ] Gemini 4 Neon rewrites the README and reviews the two link sentences. Its quota was used up on 2026-12-18; a
-   message to the thread is scheduled for 2026-12-19 2:00 PM PST (22:00Z).
-
-9. [ ] Picking the right binary: proposal below, waiting on Neon's input (same scheduled message), then Cameron's yes.
-
+8. [x] README rewritten by Gemini 4 Neon (2026-12-19), checked against the code. It also reworded the link in the
+   Python README; the blog sentence stays as is.
+9. [ ] Picking the right binary: Neon reviewed the design (below). Waiting on Cameron's yes to build it.
 10. [x] `--router-power CMD` and `--router-off-after` (2026-12-19), in this and the Python version: `CMD off` once the WAN
     has been up 10 minutes, `CMD on` when it's down. Runs in the background; failures warn and retry. 28 unit and 29
     integration tests pass, including one with no link on the gateway's port.
 11. [ ] `dist/uxg-outlet.sh` for the UXG-Pro's built-in outlet: written (2026-12-19) and tested against a fake
     `ubios-udapi-client`. Not run on a real UXG yet.
 
-## Proposal: picking the right binary (draft, not built)
+## Proposal: picking the right binary (revised after Neon's review, not built)
 
 Cameron's idea (2026-12-18): a longer README section or a `.sh` tool that finds the right binary, test-runs it, and tries
-a few in succession from specific to generic.
+a few in succession from specific to generic. Reviewed by Gemini 4 Neon on 2026-12-19.
 
-1. **`eap-proxy --self-test`**: no port names needed, sends nothing on any port, exits 0 or says what failed. Exercises
-   what the relay needs: an `AF_PACKET` socket on `lo` with the BPF filter, a netlink route dump, the raw ICMP socket,
-   and the clock. `--version` alone only proves the binary loads: a CPU that's too old can still die later (SIGILL),
-   and a kernel can lack packet sockets.
-2. **`pick-binary.sh`**: POSIX sh, must run under BusyBox ash. `uname -m` gives an ordered candidate list, and the first
-   one to pass `--self-test` wins. It prints the target and leaves the binary in the current directory. It doesn't
-   install anything, start a service, or touch a port.
-   - `x86_64`: x86_64, i686. `i?86`: i686. `aarch64`: aarch64, armv7 hf, armv7, armv5te. `riscv64`: riscv64gc.
-   - `armv7l`/`armv8l`: armv7 hf, armv7, armv5te. `armv6l`: arm hf, armv5te. `armv5*`: armv5te.
-   - `mips`/`mips64`: both byte orders, since `uname -m` doesn't say which. The wrong one fails to exec.
-   - The fallbacks matter: a 64-bit CPU may run a 32-bit kernel, some ARMv7 chips have no FPU, and armv5te relies on
-     kernel helpers that some newer ARM kernels leave out.
-3. **README:** a short section: run the script, or use the table and `--self-test` by hand.
+**Recommendation: build 1 and 2, skip the download script.** Almost every `uname -m` maps to exactly one binary, so
+there's little to try in succession. The script's hard part would be downloading on BusyBox routers (TLS, CA bundles,
+wrong clocks, `noexec`, small flash), for a step people do once, often by `scp` from a laptop. Revisit it if users
+report trouble after v0.1.0.
 
-Download is verified against `SHA256SUMS`, and TLS is never skipped. The script needs a published release, because CI
-artifacts need a GitHub login. `--self-test` doesn't.
+### 1. `eap-proxy --self-test`
 
-Questions for Neon:
-1. Download candidates one by one, or ship one tarball with all of them (about 4 MB, works offline, fewer TLS problems)?
-2. Should `--self-test` fail, or only warn, when it isn't root and can't open raw sockets?
-3. Is the script worth it over the table plus `--self-test`?
+No port names. Ignores `EAP_PROXY_*`, so a loaded environment file can't point it at real ports or run the power
+command. One line per check, after a header with the version and target.
+
+- **CPU:** float maths, float formatting, atomics, and frame parsing and checksums, all kept from being optimized away.
+  This catches a missing FPU, SSE2, or MIPS32r2, and ARM kernels without the helpers armv5te needs. `--version` alone
+  can pass on those and crash later.
+- **System:** clocks, the netlink route dump, and `/sys/class/net`.
+- **Sockets (need `CAP_NET_RAW`):** a packet socket on `lo` with the BPF filter, and a raw ICMP socket. Both are opened
+  and closed.
+- **Safe on a live router:** never sends, never goes promiscuous, never writes the status file, never notifies systemd.
+- **Exit codes:** 0 everything passed; 1 something failed; 3 the CPU and system are fine but it lacks `CAP_NET_RAW`.
+  2 is already clap's usage error.
+- CI runs it under QEMU for each target, in place of `--version` alone.
+
+### 2. README: one table and a short check
+
+| `uname -m`           | Binary                          | If `--self-test` crashes                                |
+| -------------------- | ------------------------------- | ------------------------------------------------------- |
+| `x86_64`             | `x86_64`                        |                                                         |
+| `i686`               | `i686` (needs SSE2)             | older CPUs aren't supported                             |
+| `aarch64`            | `aarch64`, even on a 32-bit OS  |                                                         |
+| `armv7l`, `armv8l`   | `armv7…eabihf`                  | `armv7…eabi` (no FPU)                                   |
+| `armv6l`             | `arm…eabihf`                    | `armv5te` (no FPU)                                      |
+| `armv5tel`, `armv5tejl` | `armv5te`                    |                                                         |
+| `riscv64`            | `riscv64gc`                     |                                                         |
+| `mips`, `mips64`     | `mips` or `mipsel`, by byte order | pre-MIPS32r2 CPUs aren't supported                    |
+
+Byte order, offline, from the header of a program the router already runs:
+
+```sh
+[ "$(head -c 6 /bin/sh | tail -c 1)" = "$(printf '\001')" ] && echo mipsel || echo mips
+```
+
+Then check it against `SHA256SUMS`, `chmod +x`, and run `--self-test`.
+
+### 3. If the download script is ever built
+
+- One binary at a time, not a bundle of all ten. Pin one release tag for both the binary and `SHA256SUMS`.
+- `curl`, GNU `wget`, or `uclient-fetch` only: BusyBox `wget` may not verify TLS.
+- Pick the hash out of `SHA256SUMS` by name: BusyBox `sha256sum -c` has no `--ignore-missing`.
+- Check for `noexec` before downloading, and delete each failed binary before fetching the next.
+- Trust only the `self-test:` output plus exit 0 or 3. `ash` may try to run a wrong-CPU binary as a shell script, so its
+  exit code means little. A missing ARM kernel helper is a SIGSEGV, not a SIGILL.
+
+Checked here: the targets' CPU features (`rustc --print target-spec-json`: i686 is `pentium4`, armv7 eabihf has
+`+vfp3d16`, arm eabihf has `+vfp2`), and the byte-order line on a little-endian PC only. The rest is Neon's general
+knowledge. No target covers a `mips64` kernel without 32-bit support.
 
 ## Findings
 

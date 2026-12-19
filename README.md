@@ -1,121 +1,167 @@
-# eap-proxy (native)
+# eap-proxy
 
-Put your own Linux router directly on AT&T fiber. AT&T locks the line with 802.1X, and only the AT&T gateway has the
-certificate. `eap-proxy` relays the 802.1X (EAPOL) frames between the fiber and the gateway's WAN port. The gateway
-stays plugged into a spare port and only answers the line's login. Your router keeps everything else: the address, the
-routing, and the firewall.
+Use your own Linux router directly on AT&T fiber. AT&T requires 802.1X authentication on the line, and only the AT&T
+gateway holds the certificate. `eap-proxy` relays 802.1X (EAPOL) frames between the fiber port and the AT&T gateway's
+WAN port. The gateway sits on a spare port and only answers authentication; your router handles the address, routing,
+and firewall.
 
-It's one static binary with no runtime dependencies (no Python, no iproute2), built for every common router CPU. It's a
-Rust port of the Python [cinderblock/eap-proxy](https://github.com/cinderblock/eap-proxy) v2, which is in production on
-a UniFi gateway, and that in turn started from [jaysoffian/eap_proxy](https://github.com/jaysoffian/eap_proxy).
-Background, with a wiring diagram: [AT&T Fiber, Your Own Router](https://arbitraryshit.com/posts/att-fiber-own-router/).
+It is a single static Rust binary with no runtime dependencies (no Python, `iproute2`, or `ping`), built for common
+Linux router CPUs. It ports the Python [cinderblock/eap-proxy](https://github.com/cinderblock/eap-proxy) v2, which is in
+production on a UniFi gateway and started from Jay Soffian's
+[jaysoffian/eap_proxy](https://github.com/jaysoffian/eap_proxy). For background and a wiring diagram, see
+[AT&T Fiber, Your Own Router](https://arbitraryshit.com/posts/att-fiber-own-router/).
 
-**Status: v0.1, not yet run on real hardware.** It passes the Python version's integration suite (ported) plus new
-tests, in a network namespace. Linux only so far. `src/sys.rs` is the seam for a BSD backend (pfSense, OPNsense).
+**Status: v0.1, not yet run on real hardware.** Unit tests, network-namespace integration tests, and static builds for
+all 10 targets pass in CI, but no release has been tagged yet and real-hardware testing is still pending. Linux only
+for now; `src/sys.rs` defines the OS seam for a future BSD backend (pfSense, OPNsense).
 
 ## Binaries
 
-Each CI run builds a static binary for every target below, smoke-tested under QEMU. Releases add `SHA256SUMS` and
-GitHub build attestations (`gh attestation verify eap-proxy-<target> --repo cinderblock/eap-proxy-rs`).
+No release has been tagged yet. Tagged `v*` releases will publish binaries on GitHub Releases along with `SHA256SUMS`
+and build provenance attestations (`gh attestation verify eap-proxy-<target> --repo cinderblock/eap-proxy-rs`). Until
+the first tag, prebuilt binaries are only available as CI workflow artifacts from GitHub Actions, which require a
+GitHub login to download.
 
-| Target                           | For                                                          |
+Each CI run builds a static musl binary for all 10 targets, checks that it is statically linked, and smoke-tests it
+(natively on x86/x86_64, and under QEMU for the other 8 targets):
+
+| Target                           | Router / CPU                                                 |
 | -------------------------------- | ------------------------------------------------------------ |
-| `x86_64-unknown-linux-musl`      | PC routers, VMs                                              |
-| `i686-unknown-linux-musl`        | old 32-bit x86                                               |
-| `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5 |
+| `x86_64-unknown-linux-musl`      | 64-bit x86 PC routers, VMs                                   |
+| `i686-unknown-linux-musl`        | 32-bit x86                                                   |
+| `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5  |
 | `armv7-unknown-linux-musleabihf` | Turris Omnia, Raspberry Pi 2, most 32-bit ARM OpenWrt        |
 | `armv7-unknown-linux-musleabi`   | ARMv7 CPUs without a floating-point unit                     |
 | `arm-unknown-linux-musleabihf`   | ARMv6: Raspberry Pi Zero/1                                   |
-| `armv5te-unknown-linux-musleabi` | old ARM routers                                              |
+| `armv5te-unknown-linux-musleabi` | Older ARM routers                                            |
 | `riscv64gc-unknown-linux-musl`   | RISC-V boards                                                |
-| `mips-unknown-linux-musl`        | big-endian MIPS: OpenWrt ath79, EdgeRouter Lite              |
-| `mipsel-unknown-linux-musl`      | little-endian MIPS: OpenWrt ramips (MT7621), EdgeRouter X    |
+| `mips-unknown-linux-musl`        | Big-endian MIPS: OpenWrt ath79, EdgeRouter Lite              |
+| `mipsel-unknown-linux-musl`      | Little-endian MIPS: OpenWrt ramips (MT7621), EdgeRouter X    |
 
-`uname -m` narrows it down: `x86_64`, `aarch64`, `armv7l`, `mips`, and so on. It says `mips` for both byte orders. The
-wrong one fails with an exec format error, so if `eap-proxy-<target> --version` fails, try the other. The binaries are
-static, so your system's libc and float ABI don't matter, only the CPU and kernel.
+**Choosing a binary:** run `uname -m` on the router (`x86_64`, `aarch64`, `armv7l`, `mips`, and so on). `uname -m`
+reports `mips` for both byte orders; the wrong endianness fails with an exec format error, so if
+`eap-proxy-<target> --version` fails, try the other. Because the binaries are static, your router's libc and userspace
+float ABI do not matter, only the CPU (including FPU support on ARMv7) and Linux kernel.
 
 ## Setup
 
-1. **Cabling:** the fiber or ONT goes to your WAN port (`WAN_PORT`). The AT&T gateway's WAN/ONT port goes to a spare
-   port (`ROUTER_PORT`).
-2. **`ROUTER_PORT`:** no IP address, no DHCP server, **in no bridge**. On UniFi OS, which bridges every LAN-role port,
-   make it a WAN with a static address nothing answers, set as failover-only.
-3. **Your WAN:** DHCP, with the **AT&T gateway's WAN MAC cloned**. Use the source MAC of the gateway's own EAPOL frames,
-   not the sticker. eap-proxy warns with the right MAC if they differ. Use the circuit's VLAN framing: often VLAN 0 on
-   residential GPON, sometimes a numbered VLAN on business circuits.
-4. **Run it** as root, or with `CAP_NET_RAW`: `eap-proxy eth2 eth1`. The files in `dist/` set that up:
-   - `eap-proxy.service`: systemd (Debian, UniFi OS), with a watchdog and `/etc/default/eap-proxy` for options.
-   - `eap-proxy.init`: OpenWrt and Turris OS (procd).
+1. **Wire the ports:** connect the AT&T fiber or ONT to your router's WAN port (`WAN_PORT`), and connect the AT&T
+   gateway's WAN/ONT port to a spare port on your router (`ROUTER_PORT`).
+2. **Isolate `ROUTER_PORT`:** give it no IP address, no DHCP server, and **no bridge membership**. On UniFi OS, which
+   bridges all LAN-role ports, configure it as a failover-only WAN with a static address that nothing answers.
+3. **Configure `WAN_PORT`:** use DHCP with the **AT&T gateway's WAN MAC cloned**. Clone the source MAC from the
+   gateway's EAPOL frames, not the label on the box; `eap-proxy` logs the right MAC if they differ. Match your
+   circuit's VLAN framing (commonly VLAN 0 on residential GPON, or a numbered VLAN on business circuits).
+4. **Run `eap-proxy`:** it needs root or `CAP_NET_RAW` (for packet sockets, raw ICMP pings, and `SO_BINDTODEVICE`):
 
-An empty log apart from the startup lines is the healthy state. While the WAN is up, the gateway's frames are dropped.
+   ```sh
+   eap-proxy <WAN_PORT> <ROUTER_PORT>
+   ```
 
-## How it decides
+   Service files in `dist/` handle startup and restarts:
+   - `dist/eap-proxy.service`: systemd (Debian, UniFi OS) with `Type=notify`, a 90 s watchdog, `--wait-ifaces 60`,
+     unprivileged `DynamicUser=yes` with `CAP_NET_RAW`, and `/etc/default/eap-proxy` for options. On UniFi OS, place
+     the binary under `/data` so it survives firmware updates and update `ExecStart`.
+   - `dist/eap-proxy.init`: OpenWrt and Turris OS (`procd`), with `--timestamps never` and `--wait-ifaces 60`. View
+     logs with `logread -e eap-proxy`.
 
-- **AT&T → gateway:** always relayed.
-- **Gateway → AT&T:** relayed only while the WAN is down. `--when-wan-up responses` also lets EAP Responses through
-  while it's up, so a re-authentication AT&T starts can complete. `--when-wan-up all` relays everything.
-- **Logoff from the gateway:** never relayed, unless you pass `--relay-logoff`. A gateway reboot sends one, and it ends
-  AT&T's session.
-- **WAN up** means the lowest-metric IPv4 default route on `WAN_PORT` or an interface stacked on it (its VLANs, found
-  transitively, in any routing table) has an address, and its gateway answers a ping. The ping goes out that interface,
-  from its address.
-- **The relay never waits on a ping while the WAN is known to be down.**
-- **Warnings** are logged and written to the status file, and the relay keeps going:
-  - `ROUTER_PORT` is in a bridge.
-  - The WAN's MAC isn't the gateway's.
-  - There's no default route on the WAN port.
+## Checking Health
+
+- **Logs (stderr):** a healthy start logs the two ports, then `WAN up: ...` (after the login, if the line wasn't already
+  up), and no errors. While the WAN is up, any EAPOL retries from the AT&T gateway are logged as `dropped (WAN is up)`.
+  Pass `-q` or `--log-level warn` to hide those.
+- **Configuration warnings:** logged at `error` level, recorded in `status.json`, and logged as `resolved:` once
+  cleared. Warnings never stop the relay:
+  - `ROUTER_PORT` is enslaved to a bridge (or other master).
+  - The WAN interface's MAC differs from the AT&T gateway's MAC.
+  - No IPv4 default route exists on `WAN_PORT` or an interface stacked on it.
+  - The `--router-power` command failed or timed out.
+- **Status file:** written atomically whenever something changes, to `/run/eap-proxy/status.json` (or
+  `/var/run/eap-proxy/status.json` where `/run` does not exist), unless `--no-status-file` is set. It records
+  `version`, `pid`, `started`, port names, WAN state (up/down, device, address, gateway, and routing table),
+  `router_mac`, `router_power` (`"on"`, `"off"`, or `null`), `last_relay`, `last_success`, `warnings`, and frame
+  `counters`. The JSON has the same shape as Python v2's, so its heartbeat scripts work unchanged.
+
+## Relay Rules and WAN Detection
+
+- **AT&T to gateway:** always relayed.
+- **Gateway to AT&T:** relayed while the WAN is down and dropped while it is up (default `--when-wan-up drop`).
+  `--when-wan-up responses` also lets EAP Responses through while the WAN is up so an AT&T-initiated re-authentication
+  can finish. `--when-wan-up all` (or `--relay-always`) relays all gateway frames.
+- **EAPOL-Logoff from the gateway:** dropped by default, because a gateway reboot sends one and ends AT&T's session.
+  `--relay-logoff` disables that guard and lets Logoff follow the gateway-to-AT&T rule.
+- **WAN up:** `eap-proxy` finds the lowest-metric IPv4 unicast default route on `WAN_PORT` or any interface stacked on
+  it (such as VLANs, discovered transitively across all routing tables unless `--route-table` or `--wan-iface` narrows
+  it). The WAN is up when that interface has an IPv4 address and at least one `--ping-ip` target (default: the route's
+  gateway) answers an ICMP echo sent out that interface from its address (2 attempts, 1 s timeout each by default).
+- **Outage responsiveness:** while the cached WAN state is down, incoming gateway frames are relayed immediately
+  without waiting for a ping. While cached as up, an incoming gateway frame triggers a fresh WAN check so a drop is
+  noticed immediately. Periodic checks (every 30 s by default) and an immediate recheck after `EAP-Success` detect when
+  the WAN comes back up.
 
 ## Options
 
-Every option can also be set in the environment as `EAP_PROXY_<NAME>`, for example `EAP_PROXY_WHEN_WAN_UP=responses`.
-The exceptions are `--dry-run` and the hidden debugging options, so a leftover environment file can't take the line
-down. Durations take `30`, `0.3`, `500ms`, `2s`, or `5m`. `eap-proxy --help` explains each option.
+Most options can also be set via `EAP_PROXY_<NAME>` environment variables (for example, `EAP_PROXY_WAN_PORT`,
+`EAP_PROXY_ROUTER_PORT`, and `EAP_PROXY_WHEN_WAN_UP=responses`). The exceptions are `--dry-run` and the hidden
+debugging flags (so a leftover environment file cannot take the line down), plus `-v`/`--verbose` and `-q`/`--quiet`
+(use `EAP_PROXY_LOG_LEVEL` in environment files instead). Durations accept seconds (`30`, `0.3`) or a unit (`500ms`,
+`2s`, `5m`). Run `eap-proxy --help` for full descriptions and defaults.
 
-| Group         | Options                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------- |
-| Relay policy  | `--when-wan-up drop\|responses\|all`, `--relay-always`, `--relay-logoff`, `--dry-run`                     |
-| WAN detection | `--wan-iface`, `--ping-ip gateway\|IP,...`, `--no-ping`, `--no-ping-bind`, `--ping-timeout`, `--ping-attempts`, `--route-table` |
-| Gateway power | `--router-power CMD`, `--router-off-after`                                                                |
-| VLAN framing  | `--wan-tx-vlan`, `--router-tx-vlan` (`none\|keep\|ID`), `--tx-pcp`, `--wan-rx-vlan`, `--router-rx-vlan` (`any\|untagged\|ID`) |
-| Sockets       | `--vlan-aware`, `--promiscuous`, `--wait-ifaces`                                                          |
-| Checks        | `--check-interval`, `--no-bridge-check`, `--no-mac-check`, `--expected-mac`                               |
-| Output        | `--status-file`, `--no-status-file`, `--log-format text\|json`, `--log-level`, `-v`, `-q`, `--timestamps`, `--hexdump`, `--sd-notify`, `--stats-interval` |
+| Group              | Options (defaults in parentheses where notable)                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Relay policy       | `--when-wan-up drop\|responses\|all` (`drop`), `--relay-always`, `--relay-logoff`, `--dry-run`                                                                                                                      |
+| WAN detection      | `--wan-iface`, `--ping-ip gateway\|IP,...` (`gateway`), `--no-ping`, `--no-ping-bind`, `--ping-timeout` (`1s`), `--ping-attempts` (`2`), `--route-table ID\|all` (`all`)                                            |
+| AT&T gateway power | `--router-power CMD`, `--router-off-after` (`10m`)                                                                                                                                                                  |
+| VLAN framing       | `--wan-tx-vlan`, `--router-tx-vlan` (`none\|keep\|ID`, default `none`), `--tx-pcp` (`0`), `--wan-rx-vlan`, `--router-rx-vlan` (`any\|untagged\|ID`, default `any`)                                                  |
+| Sockets            | `--vlan-aware`, `--promiscuous`, `--wait-ifaces` (`0`)                                                                                                                                                              |
+| Checks             | `--check-interval` (`30s`), `--no-bridge-check`, `--no-mac-check`, `--expected-mac`                                                                                                                                 |
+| Output             | `--status-file`, `--no-status-file`, `--log-format text\|json` (`text`), `--log-level` (`info`), `-v`, `-q`, `--timestamps auto\|always\|never` (`auto`), `--hexdump`, `--sd-notify auto\|off` (`auto`), `--stats-interval` (`0`) |
 
-**Turning the AT&T gateway off:** with it on a switched outlet (a UXG-Pro has one built in), `--router-power CMD` runs
-`CMD off` once the WAN has been up for `--router-off-after` (10 minutes), and `CMD on` as soon as it's down. `CMD` is
-your own program: it switches the outlet and exits 0. A failure is a warning, and it's retried.
-- **UXG-Pro:** use `dist/uxg-outlet.sh`, which switches the built-in outlet from the gateway itself.
-- **Outages last longer:** AT&T wants a new login after a link loss, and the AT&T gateway has to boot first.
-- **`CMD` must work while the WAN is down.** Don't go through a cloud service.
-- **Nothing turns it back on** if you stop the proxy or drop the option while it's off. Do that yourself.
-- `dist/eap-proxy.service` runs unprivileged, so `CMD` may need more access than that unit gives it.
+## Turning the AT&T Gateway Off
 
-**VLAN tags on EAPOL:** the kernel clears a VLAN 0 tag before a plain 802.1X socket sees the frame, so by default
-incoming tags are invisible and frames go out untagged. `--vlan-aware` listens to all traffic through a kernel BPF
-filter that passes only EAPOL, so tags are visible. That costs a little CPU per frame on both ports. It's turned on
-automatically by the `--*-rx-vlan` filters and by `--*-tx-vlan keep`.
+If the AT&T gateway is plugged into a switched outlet (a UniFi UXG-Pro has one built in), `--router-power CMD` runs
+`CMD off` once the WAN has stayed up continuously for `--router-off-after` (default `10m`), and `CMD on` as soon as a
+WAN check finds it down (every 30 s by default). `CMD` is your own program, run without a shell and in the background.
+It must exit 0 within 30 s. A failure raises a warning and is retried after 30 s. Under `--dry-run`, `eap-proxy` logs
+what it would run without invoking `CMD`.
 
-**Status file** (`/run/eap-proxy/status.json`, or `/var/run/...` where there's no `/run`):
-- the WAN state, device, address, gateway, and routing table,
-- the gateway's MAC, and its power if `--router-power` is set,
-- the last relayed frame,
-- the last EAP-Success,
-- active warnings and counters.
+**Untested on real hardware:** `--router-power` and `dist/uxg-outlet.sh` are new and have not been tested on real
+hardware yet. `dist/uxg-outlet.sh` has only been tested against a stand-in for UniFi's `ubios-udapi-client`.
 
-It has the same shape as the Python version's, so its heartbeat scripts work unchanged.
+- **UXG-Pro:** `dist/uxg-outlet.sh` switches the gateway's built-in outlet locally through `ubios-udapi-client` and
+  `jq`, so it doesn't need the WAN or the UniFi controller.
+- **Longer outages:** AT&T requires a fresh login after a link loss, and recovery must wait for the AT&T gateway to
+  boot.
+- **Must work offline:** `CMD` cannot rely on a cloud service or active WAN access.
+- **Nothing turns it back on when you stop:** stopping `eap-proxy` or removing `--router-power` while the gateway is off leaves
+  it off; turn it back on yourself.
+- **Service permissions:** `dist/eap-proxy.service` runs unprivileged (`DynamicUser=yes`, `NoNewPrivileges=yes`, and
+  `CAP_NET_RAW` only), so `CMD` may need more access than the default unit grants.
+
+## VLAN Tags on EAPOL
+
+By default, `eap-proxy` binds packet sockets to EtherType `0x888E` so regular WAN traffic costs nothing. Because the
+Linux kernel clears a VLAN 0 tag (and unmatched VLAN tags) before a protocol-bound socket sees the frame, incoming tags
+are normally invisible and outgoing frames are sent untagged.
+
+`--vlan-aware` instead binds to all traffic with a kernel classic-BPF filter that passes only EAPOL (untagged or with
+an 802.1Q tag), keeping tags visible at a small per-frame CPU cost on both ports. It is turned on automatically
+whenever `--wan-rx-vlan` or `--router-rx-vlan` is set to anything other than `any`, or when `--wan-tx-vlan` or
+`--router-tx-vlan` is `keep`.
 
 ## Development
 
 ```sh
-cargo test                 # unit tests (any OS for check/clippy: --target x86_64-unknown-linux-musl)
-sh tests/run.sh            # integration tests, Linux or WSL: real binary, veth pairs, unprivileged namespace
+cargo test        # unit tests (Linux/WSL; on other OSes use: cargo check --target x86_64-unknown-linux-musl)
+sh tests/run.sh   # integration tests (Linux/WSL): real binary, veth pairs, unprivileged network namespace
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy with `-D warnings`, both test suites, and builds every target with
-`cargo-zigbuild` (mips and mipsel with nightly `-Zbuild-std`, as they're tier 3). It checks each binary is static, runs
-it under QEMU, and reruns the integration suite on the x86_64 release binary. A `v*` tag publishes a release.
+CI (`.github/workflows/ci.yml`) checks `cargo fmt` and `cargo clippy --locked --all-targets -- -D warnings`, runs both
+test suites, and builds static binaries for all 10 targets with `cargo-zigbuild` (`mips` and `mipsel` use nightly
+`-Zbuild-std`, as they are tier 3). It verifies each binary is statically linked, smoke-tests every build (natively on
+x86/x86_64 and under `qemu-user` on the other 8 targets), and reruns the integration suite against the `x86_64` release
+binary. Pushing a `v*` tag creates a GitHub Release with `SHA256SUMS` and build provenance attestations.
 
 ## License
 
-BSD-3-Clause.
+BSD-3-Clause. See `LICENSE`.
