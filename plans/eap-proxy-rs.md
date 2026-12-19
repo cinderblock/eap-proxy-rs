@@ -77,7 +77,8 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 10. [x] `--router-power CMD` and `--router-off-after` (2026-12-19), in this and the Python version: `CMD off` once the WAN
     has been up 10 minutes, `CMD on` when it's down. Runs in the background; failures warn and retry. 28 unit and 29
     integration tests pass, including one with no link on the gateway's port.
-11. [ ] A real `CMD` for the UXG-Pro's built-in outlet. How to switch it from the box itself is unknown.
+11. [ ] `dist/uxg-outlet.sh` for the UXG-Pro's built-in outlet: written (2026-12-19) and tested against a fake
+    `ubios-udapi-client`. Not run on a real UXG yet.
 
 ## Proposal: picking the right binary (draft, not built)
 
