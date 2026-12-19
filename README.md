@@ -76,10 +76,19 @@ down. Durations take `30`, `0.3`, `500ms`, `2s`, or `5m`. `eap-proxy --help` exp
 | ------------- | --------------------------------------------------------------------------------------------------------- |
 | Relay policy  | `--when-wan-up drop\|responses\|all`, `--relay-always`, `--relay-logoff`, `--dry-run`                     |
 | WAN detection | `--wan-iface`, `--ping-ip gateway\|IP,...`, `--no-ping`, `--no-ping-bind`, `--ping-timeout`, `--ping-attempts`, `--route-table` |
+| Gateway power | `--router-power CMD`, `--router-off-after`                                                                |
 | VLAN framing  | `--wan-tx-vlan`, `--router-tx-vlan` (`none\|keep\|ID`), `--tx-pcp`, `--wan-rx-vlan`, `--router-rx-vlan` (`any\|untagged\|ID`) |
 | Sockets       | `--vlan-aware`, `--promiscuous`, `--wait-ifaces`                                                          |
 | Checks        | `--check-interval`, `--no-bridge-check`, `--no-mac-check`, `--expected-mac`                               |
 | Output        | `--status-file`, `--no-status-file`, `--log-format text\|json`, `--log-level`, `-v`, `-q`, `--timestamps`, `--hexdump`, `--sd-notify`, `--stats-interval` |
+
+**Turning the AT&T gateway off:** with it on a switched outlet (a UXG-Pro has one built in), `--router-power CMD` runs
+`CMD off` once the WAN has been up for `--router-off-after` (10 minutes), and `CMD on` as soon as it's down. `CMD` is
+your own program: it switches the outlet and exits 0. A failure is a warning, and it's retried.
+- **Outages last longer:** AT&T wants a new login after a link loss, and the AT&T gateway has to boot first.
+- **`CMD` must work while the WAN is down.** Don't go through a cloud service.
+- **Nothing turns it back on** if you stop the proxy or drop the option while it's off. Do that yourself.
+- `dist/eap-proxy.service` runs unprivileged, so `CMD` may need more access than that unit gives it.
 
 **VLAN tags on EAPOL:** the kernel clears a VLAN 0 tag before a plain 802.1X socket sees the frame, so by default
 incoming tags are invisible and frames go out untagged. `--vlan-aware` listens to all traffic through a kernel BPF
@@ -88,7 +97,7 @@ automatically by the `--*-rx-vlan` filters and by `--*-tx-vlan keep`.
 
 **Status file** (`/run/eap-proxy/status.json`, or `/var/run/...` where there's no `/run`):
 - the WAN state, device, address, gateway, and routing table,
-- the gateway's MAC,
+- the gateway's MAC, and its power if `--router-power` is set,
 - the last relayed frame,
 - the last EAP-Success,
 - active warnings and counters.

@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::frame::{Eapol, Mac, TxVlan, with_tag};
 use crate::policy::{Decision, From, Policy, RxVlan};
+use crate::power::{Outcome, RouterPower};
 use crate::sys::{PacketPort, System};
 use crate::systemd::Notifier;
 use crate::wan::{Detect, WanState, detect};
@@ -35,6 +36,8 @@ pub struct Config {
     pub status_file: Option<PathBuf>,
     pub stats_interval: Option<Duration>,
     pub hexdump: bool,
+    pub router_power: Option<PathBuf>,
+    pub router_off_after: Duration,
 }
 
 fn now() -> f64 {
@@ -75,6 +78,8 @@ struct Status<'a> {
     router_port: &'a str,
     wan: WanStatus<'a>,
     router_mac: Option<String>,
+    /// What --router-power last set: "on", "off", or null when unknown or not used.
+    router_power: Option<&'static str>,
     last_relay: Option<&'a LastRelay>,
     last_success: Option<f64>,
     warnings: Vec<&'a String>,
@@ -98,6 +103,7 @@ pub struct Proxy<'a> {
     counters: Counters,
     status_dirty: bool,
     recheck_soon: bool,
+    power: Option<RouterPower>,
 }
 
 impl<'a> Proxy<'a> {
@@ -109,6 +115,10 @@ impl<'a> Proxy<'a> {
         notifier: Notifier,
     ) -> Self {
         let router_mac = cfg.expected_mac;
+        let power = cfg
+            .router_power
+            .clone()
+            .map(|cmd| RouterPower::new(cmd, cfg.router_off_after, cfg.dry_run));
         Self {
             cfg,
             sys,
@@ -125,6 +135,7 @@ impl<'a> Proxy<'a> {
             counters: Counters::default(),
             status_dirty: true,
             recheck_soon: false,
+            power,
         }
     }
 
@@ -234,6 +245,29 @@ impl<'a> Proxy<'a> {
         self.check_mac()
     }
 
+    // --- AT&T gateway power ----------------------------------------------------------------------------------------
+
+    fn switch_power(&mut self) -> io::Result<()> {
+        let up = self.wan.as_ref().is_some_and(|w| w.up);
+        let Some(power) = &mut self.power else {
+            return Ok(());
+        };
+        let before = power.state();
+        let outcome = power.tick(up, Instant::now());
+        self.status_dirty |= power.state() != before;
+        match outcome {
+            None => Ok(()),
+            Some(Outcome::Switched(p)) => {
+                info!("the AT&T gateway is {}", p.as_str());
+                self.set_warning("router-power", None)
+            }
+            Some(Outcome::Failed(why)) => self.set_warning(
+                "router-power",
+                Some(format!("switching the AT&T gateway's power: {why}")),
+            ),
+        }
+    }
+
     // --- Status ----------------------------------------------------------------------------------------------------
 
     fn write_status(&mut self) -> io::Result<()> {
@@ -274,6 +308,7 @@ impl<'a> Proxy<'a> {
                 checked: self.wan_checked,
             },
             router_mac: self.router_mac.map(|m| m.to_string()),
+            router_power: self.power.as_ref().and_then(|p| p.state()).map(|p| p.as_str()),
             last_relay: self.last_relay.as_ref(),
             last_success: self.last_success,
             warnings: self.warnings.values().collect(),
@@ -411,6 +446,7 @@ impl<'a> Proxy<'a> {
             warn!("dry run: frames are logged, never sent");
         }
         self.periodic_checks()?;
+        self.switch_power()?;
         self.write_status()?;
         self.notifier.notify("READY=1");
         let mut next_check = Instant::now() + self.cfg.check_interval;
@@ -434,6 +470,9 @@ impl<'a> Proxy<'a> {
             }
             if let Some(s) = next_stats {
                 wait = wait.min(s.saturating_duration_since(Instant::now()));
+            }
+            if let Some(p) = &self.power {
+                wait = wait.min(p.wait(Instant::now()));
             }
             let ms = wait.as_millis().clamp(0, i32::MAX as u128) as libc::c_int;
             let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
@@ -469,6 +508,7 @@ impl<'a> Proxy<'a> {
                 );
                 next_stats = Some(Instant::now() + every);
             }
+            self.switch_power()?;
             self.write_status()?;
             self.notifier.watchdog();
         }

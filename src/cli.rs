@@ -149,6 +149,22 @@ pub struct Cli {
     #[arg(long, value_enum, default_value = "auto", hide = true)]
     pub wan_state: ForcedState,
 
+    // --- AT&T gateway power ------------------------------------------------------------------------------------------
+    /// Switch the AT&T gateway's power with this program, run as "CMD on" or "CMD off" (no shell): off once the WAN
+    /// has been up for --router-off-after, on as soon as it's down. An outage then also waits for the gateway to boot.
+    #[arg(
+        long,
+        value_name = "CMD",
+        env = "EAP_PROXY_ROUTER_POWER",
+        help_heading = "AT&T gateway power"
+    )]
+    pub router_power: Option<PathBuf>,
+
+    /// How long the WAN must stay up before --router-power turns the AT&T gateway off.
+    #[arg(long, value_name = "DURATION", default_value = "10m", value_parser = parse_duration,
+          env = "EAP_PROXY_ROUTER_OFF_AFTER", help_heading = "AT&T gateway power")]
+    pub router_off_after: Duration,
+
     // --- VLAN framing ------------------------------------------------------------------------------------------------
     /// Tag frames sent to the fiber: none, keep (the tag they arrived with), or a VLAN ID (0 = priority-tagged).
     #[arg(

@@ -74,6 +74,11 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 
 9. [ ] Picking the right binary: proposal below, waiting on Neon's input (same scheduled message), then Cameron's yes.
 
+10. [x] `--router-power CMD` and `--router-off-after` (2026-12-19), in this and the Python version: `CMD off` once the WAN
+    has been up 10 minutes, `CMD on` when it's down. Runs in the background; failures warn and retry. 28 unit and 29
+    integration tests pass, including one with no link on the gateway's port.
+11. [ ] A real `CMD` for the UXG-Pro's built-in outlet. How to switch it from the box itself is unknown.
+
 ## Proposal: picking the right binary (draft, not built)
 
 Cameron's idea (2026-12-18): a longer README section or a `.sh` tool that finds the right binary, test-runs it, and tries
@@ -122,4 +127,5 @@ Questions for Neon:
 ## Things not to do
 
 - No site names, real MACs or IPs in this public repo.
-- No `ip`/`ping` subprocesses: the point is no runtime dependencies.
+- No `ip`/`ping` subprocesses: the point is no runtime dependencies. (The user's own `--router-power` program is the one
+  thing it runs.)

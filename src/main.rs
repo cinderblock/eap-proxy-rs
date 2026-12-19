@@ -7,6 +7,8 @@ mod linux;
 mod log;
 mod policy;
 #[cfg(target_os = "linux")]
+mod power;
+#[cfg(target_os = "linux")]
 mod proxy;
 mod sys;
 #[cfg(target_os = "linux")]
@@ -130,6 +132,8 @@ fn run(cli: cli::Cli) -> std::io::Result<()> {
         status_file: cli.status_path(),
         stats_interval: (!cli.stats_interval.is_zero()).then_some(cli.stats_interval),
         hexdump: cli.hexdump,
+        router_power: cli.router_power,
+        router_off_after: cli.router_off_after,
         wan_port: cli.wan_port,
         router_port: cli.router_port,
     };
