@@ -90,8 +90,9 @@ report trouble after v0.1.0.
 
 ### 1. `eap-proxy --self-test`
 
-No port names. Ignores `EAP_PROXY_*`, so a loaded environment file can't point it at real ports or run the power
-command. One line per check, after a header with the version and target.
+No port names. Handled before clap parses anything, and ignores `EAP_PROXY_*`, so a loaded environment file can't point it at real ports or run the power
+command. One line per check, after a header with the version and target (a small `build.rs` exports `TARGET`; std only
+knows `arm` or `mips`). The last line is `self-test: pass`, `pass (unprivileged)`, or `fail`.
 
 - **CPU:** float maths, float formatting, atomics, and frame parsing and checksums, all kept from being optimized away.
   This catches a missing FPU, SSE2, or MIPS32r2, and ARM kernels without the helpers armv5te needs. `--version` alone
@@ -100,9 +101,11 @@ command. One line per check, after a header with the version and target.
 - **Sockets (need `CAP_NET_RAW`):** a packet socket on `lo` with the BPF filter, and a raw ICMP socket. Both are opened
   and closed.
 - **Safe on a live router:** never sends, never goes promiscuous, never writes the status file, never notifies systemd.
-- **Exit codes:** 0 everything passed; 1 something failed; 3 the CPU and system are fine but it lacks `CAP_NET_RAW`.
+- **Exit codes:** 0 everything passed; 1 something failed; 3 the CPU and system are fine but it lacks `CAP_NET_RAW`
+  (`EPERM` or `EACCES` only: a kernel without packet sockets or filters is a 1).
   2 is already clap's usage error.
-- CI runs it under QEMU for each target, in place of `--version` alone.
+- CI runs it under QEMU for each target, next to `--version`, and accepts 0 or 3. Try this first: `qemu-user` may not
+  translate netlink or socket filters, above all for big-endian MIPS.
 
 ### 2. README: one table and a short check
 
@@ -120,7 +123,11 @@ command. One line per check, after a header with the version and target.
 Byte order, offline, from the header of a program the router already runs:
 
 ```sh
-[ "$(head -c 6 /bin/sh | tail -c 1)" = "$(printf '\001')" ] && echo mipsel || echo mips
+case "$(dd if=/bin/sh bs=1 skip=5 count=1 2>/dev/null)" in
+"$(printf '\001')") echo mipsel ;;
+"$(printf '\002')") echo mips ;;
+*) echo "can't tell" >&2 ;;
+esac
 ```
 
 Then check it against `SHA256SUMS`, `chmod +x`, and run `--self-test`.
