@@ -25,23 +25,42 @@ GitHub login to download.
 Each CI run builds a static musl binary for all 10 targets, checks that it is statically linked, and smoke-tests it
 (natively on x86/x86_64, and under QEMU for the other 8 targets):
 
-| Target                           | Router / CPU                                                 |
-| -------------------------------- | ------------------------------------------------------------ |
-| `x86_64-unknown-linux-musl`      | 64-bit x86 PC routers, VMs                                   |
-| `i686-unknown-linux-musl`        | 32-bit x86                                                   |
-| `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5  |
-| `armv7-unknown-linux-musleabihf` | Turris Omnia, Raspberry Pi 2, most 32-bit ARM OpenWrt        |
-| `armv7-unknown-linux-musleabi`   | ARMv7 CPUs without a floating-point unit                     |
-| `arm-unknown-linux-musleabihf`   | ARMv6: Raspberry Pi Zero/1                                   |
-| `armv5te-unknown-linux-musleabi` | Older ARM routers                                            |
-| `riscv64gc-unknown-linux-musl`   | RISC-V boards                                                |
-| `mips-unknown-linux-musl`        | Big-endian MIPS: OpenWrt ath79, EdgeRouter Lite              |
-| `mipsel-unknown-linux-musl`      | Little-endian MIPS: OpenWrt ramips (MT7621), EdgeRouter X    |
+| `uname -m`              | Target                           | Router / CPU                                                  |
+| ----------------------- | -------------------------------- | ------------------------------------------------------------- |
+| `x86_64`                | `x86_64-unknown-linux-musl`      | 64-bit x86 PC routers, VMs                                    |
+| `i686`                  | `i686-unknown-linux-musl`        | 32-bit x86 with SSE2                                          |
+| `aarch64`               | `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5   |
+| `armv7l`, `armv8l`      | `armv7-unknown-linux-musleabihf` | Turris Omnia, Raspberry Pi 2, most 32-bit ARM OpenWrt         |
+|                         | `armv7-unknown-linux-musleabi`   | the same, without a floating-point unit                       |
+| `armv6l`                | `arm-unknown-linux-musleabihf`   | Raspberry Pi Zero/1                                           |
+| `armv5tel`, `armv5tejl` | `armv5te-unknown-linux-musleabi` | Older ARM routers, and ARMv6 without a floating-point unit    |
+| `riscv64`               | `riscv64gc-unknown-linux-musl`   | RISC-V boards                                                 |
+| `mips`, `mips64`        | `mips-unknown-linux-musl`        | Big-endian MIPS32r2: OpenWrt ath79, EdgeRouter Lite           |
+|                         | `mipsel-unknown-linux-musl`      | Little-endian MIPS32r2: OpenWrt ramips (MT7621), EdgeRouter X |
 
-**Choosing a binary:** run `uname -m` on the router (`x86_64`, `aarch64`, `armv7l`, `mips`, and so on). `uname -m`
-reports `mips` for both byte orders; the wrong endianness fails with an exec format error, so if
-`eap-proxy-<target> --version` fails, try the other. Because the binaries are static, your router's libc and userspace
-float ABI do not matter, only the CPU (including FPU support on ARMv7) and Linux kernel.
+Run `uname -m` on the router and take the matching row. The binaries are static, so only the CPU and the kernel matter,
+not the router's libc or whether its other programs are 32-bit. MIPS reports the same name for both byte orders, so
+read the order from a program the router already runs:
+
+```sh
+case "$(dd if=/bin/sh bs=1 skip=5 count=1 2>/dev/null)" in
+"$(printf '\001')") echo mipsel ;;
+"$(printf '\002')") echo mips ;;
+*) echo "can't tell" >&2 ;;
+esac
+```
+
+Then check the binary on the router:
+
+```sh
+chmod +x eap-proxy-<target>
+./eap-proxy-<target> --self-test
+```
+
+It tries the CPU instructions, kernel features, and sockets that the relay needs. It sends nothing and needs no port
+names, so it's safe on a live router. The exit code is 0 for a pass, 1 for a failure, and 3 if the binary fits but needs
+root to test the sockets. If it crashes or won't start, it's the wrong binary: on `armv7l` or `armv6l`, try the row for
+CPUs without a floating-point unit.
 
 ## Setup
 

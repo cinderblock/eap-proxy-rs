@@ -71,14 +71,15 @@ targets. give the binary a plethora of cli args ... get Neon's input".
    real hardware yet: drop that wording after step 6.
 8. [x] README rewritten by Gemini 4 Neon (2026-12-19), checked against the code. It also reworded the link in the
    Python README; the blog sentence stays as is.
-9. [ ] Picking the right binary: Neon reviewed the design (below). Waiting on Cameron's yes to build it.
+9. [x] Picking the right binary: `--self-test` and the README table built 2026-12-20 (Cameron's yes, same day). No
+   download script. Tested in WSL; CI runs it for every target.
 10. [x] `--router-power CMD` and `--router-off-after` (2026-12-19), in this and the Python version: `CMD off` once the WAN
     has been up 10 minutes, `CMD on` when it's down. Runs in the background; failures warn and retry. 28 unit and 29
     integration tests pass, including one with no link on the gateway's port.
 11. [ ] `dist/uxg-outlet.sh` for the UXG-Pro's built-in outlet: written (2026-12-19) and tested against a fake
     `ubios-udapi-client`. Not run on a real UXG yet.
 
-## Proposal: picking the right binary (revised after Neon's review, not built)
+## Proposal: picking the right binary (parts 1 and 2 built 2026-12-20)
 
 Cameron's idea (2026-12-18): a longer README section or a `.sh` tool that finds the right binary, test-runs it, and tries
 a few in succession from specific to generic. Reviewed by Gemini 4 Neon on 2026-12-19.

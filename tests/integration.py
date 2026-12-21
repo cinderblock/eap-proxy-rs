@@ -437,6 +437,29 @@ class Integration(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn("no such interface: nope0", proc.stderr)
 
+    def self_test(self, *extra, prefix=()):
+        # Settings that would stop a normal start: --self-test must not read them.
+        env = dict(os.environ, EAP_PROXY_WHEN_WAN_UP="nonsense", EAP_PROXY_STATUS_FILE=self.status)
+        return subprocess.run(
+            (*prefix, BIN, "--self-test", *extra), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            timeout=10, env=env,
+        )
+
+    def test_self_test(self):
+        proc = self.self_test()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout.splitlines()[-1], "self-test: pass")
+        self.assertFalse(os.path.exists(self.status))
+
+    def test_self_test_without_cap_net_raw(self):
+        proc = self.self_test(prefix=("setpriv", "--inh-caps=-net_raw", "--bounding-set=-net_raw"))
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        self.assertIn("cpu: ok\nsystem: ok\n", proc.stdout)
+        self.assertIn("self-test: pass (unprivileged)", proc.stdout)
+
+    def test_self_test_takes_nothing_else(self):
+        self.assertEqual(self.self_test("wan0", "rtr0").returncode, 2)
+
     def test_same_port_twice(self):
         proc = subprocess.run((BIN, "wan0", "wan0"), stderr=subprocess.PIPE, text=True, timeout=10)
         self.assertEqual(proc.returncode, 1)

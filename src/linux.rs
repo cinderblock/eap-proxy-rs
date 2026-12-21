@@ -434,10 +434,15 @@ pub fn ip_checksum(data: &[u8]) -> u16 {
 const SOL_RAW: libc::c_int = 255;
 const ICMP_FILTER: libc::c_int = 1;
 
-fn ping(ip: Ipv4Addr, timeout: Duration, bind: Option<(&str, Ipv4Addr)>) -> io::Result<bool> {
+/// A raw ICMP socket that only echo replies (type 0) reach.
+pub fn open_icmp() -> io::Result<OwnedFd> {
     let fd = socket(libc::AF_INET, libc::SOCK_RAW, libc::IPPROTO_ICMP)?;
-    // Only echo replies (type 0) reach this socket.
     setsockopt(&fd, SOL_RAW, ICMP_FILTER, &!1u32)?;
+    Ok(fd)
+}
+
+fn ping(ip: Ipv4Addr, timeout: Duration, bind: Option<(&str, Ipv4Addr)>) -> io::Result<bool> {
+    let fd = open_icmp()?;
     if let Some((dev, from)) = bind {
         let name = CString::new(dev).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad interface name"))?;
         check(unsafe {

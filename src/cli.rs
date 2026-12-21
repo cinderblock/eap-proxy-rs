@@ -68,6 +68,11 @@ pub struct Cli {
     #[arg(env = "EAP_PROXY_ROUTER_PORT")]
     pub router_port: String,
 
+    /// Check that this binary works on this router, then exit. No ports needed, and safe while the router is running:
+    /// it sends nothing. Exits 0 (pass), 1 (fail), or 3 (it fits, but it needs root to test the sockets).
+    #[arg(long, exclusive = true)]
+    pub self_test: bool,
+
     // --- Relay policy ------------------------------------------------------------------------------------------------
     /// What to do with the AT&T gateway's frames while the WAN is up. drop: all of them (proven); responses: relay EAP
     /// Responses so a re-authentication AT&T starts can complete, drop the rest; all: relay everything.

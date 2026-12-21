@@ -10,6 +10,8 @@ mod policy;
 mod power;
 #[cfg(target_os = "linux")]
 mod proxy;
+#[cfg(target_os = "linux")]
+mod selftest;
 mod sys;
 #[cfg(target_os = "linux")]
 mod systemd;
@@ -23,6 +25,11 @@ fn main() -> std::process::ExitCode {
     use clap::Parser;
     use std::process::ExitCode;
 
+    // Before clap, which would read (and could reject) the EAP_PROXY_* environment. With anything else on the command
+    // line, clap reports the conflict.
+    if std::env::args_os().skip(1).eq(["--self-test"]) {
+        return selftest::run();
+    }
     let cli = cli::Cli::parse();
     log::init(cli.level(), cli.log_format, cli.timestamps);
     match run(cli) {

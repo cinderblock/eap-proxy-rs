@@ -92,14 +92,17 @@ jobs:
       - name: Smoke test
         run: |
           f=out/eap-proxy-${{ matrix.target }}
+          qemu=
           if [ -n "${{ matrix.qemu }}" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user >/dev/null
-            qemu-${{ matrix.qemu }} "$f" --version
-            qemu-${{ matrix.qemu }} "$f" --help >/dev/null
-          else
-            "$f" --version
-            "$f" --help >/dev/null
+            qemu=qemu-${{ matrix.qemu }}
           fi
+          $qemu "$f" --version
+          $qemu "$f" --help >/dev/null
+          # Not root, so 3 (it fits, but it can't open raw sockets) is a pass.
+          code=0
+          $qemu "$f" --self-test || code=$?
+          [ "$code" = 0 ] || [ "$code" = 3 ]
       - name: Integration tests on the release binary
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: |
