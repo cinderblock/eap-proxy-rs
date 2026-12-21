@@ -31,7 +31,7 @@ Each CI run builds a static musl binary for all 10 targets, checks that it is st
 | `i686`                  | `i686-unknown-linux-musl`        | 32-bit x86 with SSE2                                          |
 | `aarch64`               | `aarch64-unknown-linux-musl`     | UniFi UXG/UDM, OpenWrt Filogic (MT798x), Raspberry Pi 3/4/5   |
 | `armv7l`, `armv8l`      | `armv7-unknown-linux-musleabihf` | Turris Omnia, Raspberry Pi 2, most 32-bit ARM OpenWrt         |
-|                         | `armv7-unknown-linux-musleabi`   | the same, without a floating-point unit                       |
+|                         | `armv7-unknown-linux-musleabi`   | The same, without a floating-point unit                       |
 | `armv6l`                | `arm-unknown-linux-musleabihf`   | Raspberry Pi Zero/1                                           |
 | `armv5tel`, `armv5tejl` | `armv5te-unknown-linux-musleabi` | Older ARM routers, and ARMv6 without a floating-point unit    |
 | `riscv64`               | `riscv64gc-unknown-linux-musl`   | RISC-V boards                                                 |
@@ -59,8 +59,8 @@ chmod +x eap-proxy-<target>
 
 It tries the CPU instructions, kernel features, and sockets that the relay needs. It sends nothing and needs no port
 names, so it's safe on a live router. The exit code is 0 for a pass, 1 for a failure, and 3 if the binary fits but needs
-root to test the sockets. If it crashes or won't start, it's the wrong binary: on `armv7l` or `armv6l`, try the row for
-CPUs without a floating-point unit.
+root to test the sockets. If it crashes or won't start, the binary doesn't match the CPU: on `armv7l`, try
+`armv7-unknown-linux-musleabi`, and on `armv6l`, try `armv5te-unknown-linux-musleabi`.
 
 ## Setup
 
