@@ -69,7 +69,13 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 6. [ ] Run on real hardware (current), then tag v0.1.0 for the first release.
    - [x] `--self-test` on a UXG-Pro (aarch64, kernel 4.19.152), as root, 2026-12-20: every check ok, exit 0. The CI binary
      from `afc2cce`.
-   - [ ] Relay a real login in place of the Python version.
+   - [x] Relay a real login in place of the Python version: 2026-12-20, same UXG-Pro and a BGW320. The fiber port was set
+     admin-down for 45 s. After "up": AT&T's first Request about 3 s later, 10 Request/Response pairs, Success 2 s after
+     the first one, internet back about 7 s after "up" (DHCP and IPv6 included).
+   - Finding: setting WAN_PORT admin-down makes the socket report POLLERR (`poll event 0x8 on fd 3`), and the process exits
+     with status 1. While the port stayed down, systemd restarted it 21 times (RestartSec=2) until the port was up. A
+     plain unplug doesn't do this (carrier only). Better: keep running and wait for the port. Not fixed yet.
+   - [ ] Tag v0.1.0.
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both say it hasn't run on
    real hardware yet: drop that wording after step 6.
 8. [x] README rewritten by Gemini 4 Neon (2026-12-19), checked against the code. It also reworded the link in the
