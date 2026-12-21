@@ -67,6 +67,9 @@ targets. give the binary a plethora of cli args ... get Neon's input".
 5. [x] Repo https://github.com/cinderblock/eap-proxy-rs (public). CI green 2026-12-18 2:56 AM PST (10:56Z), run
        50279825772: all 10 targets build static and run under QEMU; ~340-420 KiB per binary as zipped artifacts.
 6. [ ] Run on real hardware (current), then tag v0.1.0 for the first release.
+   - [x] `--self-test` on a UXG-Pro (aarch64, kernel 4.19.152), as root, 2026-12-20: every check ok, exit 0. The CI binary
+     from `afc2cce`.
+   - [ ] Relay a real login in place of the Python version.
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both say it hasn't run on
    real hardware yet: drop that wording after step 6.
 8. [x] README rewritten by Gemini 4 Neon (2026-12-19), checked against the code. It also reworded the link in the
