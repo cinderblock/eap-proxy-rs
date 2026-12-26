@@ -13,8 +13,8 @@ in production on a UniFi gateway and started from Jay Soffian's
 
 **Status: v0.1, in use on one router.** On a UniFi UXG-Pro (`aarch64`) with a BGW320, a pre-release build
 relayed a real AT&T login: after the fiber port was disabled for 45 seconds and enabled again, the internet returned
-about 7 seconds later. v0.1.0 has run there since 2026-12-26. Two parts are untested on real hardware: waiting for a
-disabled port (new in v0.1.0) and `--router-power`. In CI, `x86_64` runs the integration suite, and the other targets
+about 7 seconds later. v0.1.0 has run there since 2026-12-26. `--router-power` is untested on
+real hardware. In CI, `x86_64` runs the integration suite, and the other targets
 only run `--self-test`, mostly under QEMU. Linux only for now; `src/sys.rs` defines the OS seam for a future BSD backend
 (pfSense, OPNsense).
 

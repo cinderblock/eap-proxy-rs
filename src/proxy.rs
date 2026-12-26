@@ -21,6 +21,22 @@ pub static STOP: AtomicBool = AtomicBool::new(false);
 /// How often to look at a disabled port, to notice when it's enabled again (or removed).
 const DISABLED_PORT_CHECK: Duration = Duration::from_secs(1);
 
+/// How often, and how far apart, to try a frame again that the port's transmit queue refuses.
+const SEND_TRIES: u32 = 10;
+const SEND_RETRY_DELAY: Duration = Duration::from_millis(20);
+
+/// Send a frame, trying again for a moment if the transmit queue drops it (ENOBUFS). A UXG-Pro did that once, just
+/// after its fiber link came up, and the sender of a lost EAP frame waits many seconds before repeating it.
+fn send_retrying(port: &dyn PacketPort, frame: &[u8]) -> io::Result<()> {
+    for _ in 1..SEND_TRIES {
+        match port.send(frame) {
+            Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => std::thread::sleep(SEND_RETRY_DELAY),
+            other => return other,
+        }
+    }
+    port.send(frame)
+}
+
 pub struct Config {
     pub wan_port: String,
     pub router_port: String,
@@ -437,11 +453,15 @@ impl<'a> Proxy<'a> {
                 From::Wan => &self.router_port,
                 From::Router => &self.wan_port,
             };
-            match port_out.send(&out) {
+            match send_retrying(port_out.as_ref(), &out) {
                 Ok(()) => {}
                 Err(e) if e.raw_os_error() == Some(libc::ENETDOWN) => {
                     self.dropped(&name_in, &eap, "port disabled")?;
                     return self.check_ports();
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => {
+                    warn!("{name_out}: the transmit queue is full");
+                    return self.dropped(&name_in, &eap, "transmit queue full");
                 }
                 Err(e) => return Err(e),
             }
@@ -575,5 +595,67 @@ impl Detect {
             crate::wan::ForcedState::Up => "forced by --wan-state up",
             _ => "no ping",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::os::fd::RawFd;
+
+    use super::*;
+    use crate::sys::Received;
+
+    /// Fails its first `failures` sends with `errno`.
+    struct FlakyPort {
+        errno: i32,
+        failures: u32,
+        tries: Cell<u32>,
+    }
+
+    impl PacketPort for FlakyPort {
+        fn fd(&self) -> RawFd {
+            -1
+        }
+        fn recv(&self) -> io::Result<Option<Received>> {
+            Ok(None)
+        }
+        fn send(&self, _: &[u8]) -> io::Result<()> {
+            self.tries.set(self.tries.get() + 1);
+            if self.tries.get() <= self.failures {
+                return Err(io::Error::from_raw_os_error(self.errno));
+            }
+            Ok(())
+        }
+        fn is_enabled(&self) -> io::Result<bool> {
+            Ok(true)
+        }
+    }
+
+    fn flaky(errno: i32, failures: u32) -> FlakyPort {
+        FlakyPort {
+            errno,
+            failures,
+            tries: Cell::new(0),
+        }
+    }
+
+    #[test]
+    fn a_full_transmit_queue_is_retried() {
+        let port = flaky(libc::ENOBUFS, 3);
+        assert!(send_retrying(&port, b"x").is_ok());
+        assert_eq!(port.tries.get(), 4);
+    }
+
+    #[test]
+    fn retries_end_and_other_errors_are_not_retried() {
+        let port = flaky(libc::ENOBUFS, u32::MAX);
+        let err = send_retrying(&port, b"x").unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::ENOBUFS));
+        assert_eq!(port.tries.get(), SEND_TRIES);
+
+        let port = flaky(libc::ENETDOWN, 1);
+        assert!(send_retrying(&port, b"x").is_err());
+        assert_eq!(port.tries.get(), 1);
     }
 }

@@ -402,6 +402,18 @@ class Integration(unittest.TestCase):
         self.wait_for("dropped (port disabled)")
         self.assertIsNone(self.proc.poll())
 
+    def test_full_transmit_queue_drops_the_frame(self):
+        run("tc", "qdisc", "add", "dev", "wan0", "root", "pfifo", "limit", "0")  # refuses every frame: ENOBUFS
+        self.addCleanup(
+            subprocess.run, ["tc", "qdisc", "del", "dev", "wan0", "root"], check=False, stderr=subprocess.DEVNULL
+        )
+        self.start()
+        self.sock("bgw0").send(eap_start())
+        self.wait_for("dropped (transmit queue full)")
+        run("tc", "qdisc", "del", "dev", "wan0", "root")
+        self.assert_relayed("bgw0", "nid0", eap_start())
+        self.assertIsNone(self.proc.poll())
+
     def test_starts_with_a_disabled_port(self):
         self.disable("wan0")
         self.start()
