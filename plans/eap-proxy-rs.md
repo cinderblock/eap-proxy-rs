@@ -80,7 +80,9 @@ targets. give the binary a plethora of cli args ... get Neon's input".
      relayed Response failed to send, `No buffer space available (os error 105)`, 3 s after the port came up, and the
      process exited. systemd restarted it 10 s later, AT&T asked again, and the login passed: internet back 35 s after
      "up", not 7 s. The kernel log shows the fiber link flapping just before, a likely cause, not proven.
-   - [ ] v0.1.1: on ENOBUFS, retry for about 0.2 s, then drop the frame and carry on.
+   - [x] v0.1.1 (released 2026-12-26): on ENOBUFS, retry for about 0.2 s, then drop the frame and carry on. Same test on
+     the UXG-Pro: login passed, internet back 6 s after "up", no restart. Retries aren't logged, so whether the error
+     came back is unknown.
    - [x] Tag v0.1.0: https://github.com/cinderblock/eap-proxy-rs/releases/tag/v0.1.0 (2026-12-26).
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both said it hadn't run on
    real hardware yet: drop that wording after step 6.

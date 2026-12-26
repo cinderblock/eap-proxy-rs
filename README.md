@@ -11,10 +11,9 @@ in production on a UniFi gateway and started from Jay Soffian's
 [jaysoffian/eap_proxy](https://github.com/jaysoffian/eap_proxy). For background and a wiring diagram, see
 [AT&T Fiber, Your Own Router](https://arbitraryshit.com/posts/att-fiber-own-router/).
 
-**Status: v0.1, in use on one router.** On a UniFi UXG-Pro (`aarch64`) with a BGW320, a pre-release build
-relayed a real AT&T login: after the fiber port was disabled for 45 seconds and enabled again, the internet returned
-about 7 seconds later. v0.1.0 has run there since 2026-12-26. `--router-power` is untested on
-real hardware. In CI, `x86_64` runs the integration suite, and the other targets
+**Status: v0.1, in use on one router.** v0.1.1 runs on a UniFi UXG-Pro (`aarch64`) with a BGW320. In a test there, the
+fiber port was disabled for 45 seconds and enabled again: AT&T's login passed, and the internet returned about 6 seconds
+later. `--router-power` is untested on real hardware. In CI, `x86_64` runs the integration suite, and the other targets
 only run `--self-test`, mostly under QEMU. Linux only for now; `src/sys.rs` defines the OS seam for a future BSD backend
 (pfSense, OPNsense).
 
