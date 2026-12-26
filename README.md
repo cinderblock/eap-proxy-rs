@@ -11,16 +11,18 @@ production on a UniFi gateway and started from Jay Soffian's
 [jaysoffian/eap_proxy](https://github.com/jaysoffian/eap_proxy). For background and a wiring diagram, see
 [AT&T Fiber, Your Own Router](https://arbitraryshit.com/posts/att-fiber-own-router/).
 
-**Status: v0.1, not yet run on real hardware.** Unit tests, network-namespace integration tests, and static builds for
-all 10 targets pass in CI, but no release has been tagged yet and real-hardware testing is still pending. Linux only
-for now; `src/sys.rs` defines the OS seam for a future BSD backend (pfSense, OPNsense).
+**Status: v0.1, one real-hardware test so far.** On a UniFi UXG-Pro (`aarch64`) with a BGW320, a pre-release build
+relayed a real AT&T login: after the fiber port was disabled for 45 seconds and enabled again, the internet returned
+about 7 seconds later. It hasn't had long-term use yet, and two parts are untested on real hardware: waiting for a
+disabled port (new in v0.1.0) and `--router-power`. In CI, `x86_64` runs the integration suite, and the other targets
+only run `--self-test`, mostly under QEMU. Linux only for now; `src/sys.rs` defines the OS seam for a future BSD backend
+(pfSense, OPNsense).
 
 ## Binaries
 
-No release has been tagged yet. Tagged `v*` releases will publish binaries on GitHub Releases along with `SHA256SUMS`
-and build provenance attestations (`gh attestation verify eap-proxy-<target> --repo cinderblock/eap-proxy-rs`). Until
-the first tag, prebuilt binaries are only available as CI workflow artifacts from GitHub Actions, which require a
-GitHub login to download.
+Download from [GitHub Releases](https://github.com/cinderblock/eap-proxy-rs/releases). Each release has a binary per
+target, `SHA256SUMS`, and build provenance attestations
+(`gh attestation verify eap-proxy-<target> --repo cinderblock/eap-proxy-rs`).
 
 Each CI run builds a static musl binary for all 10 targets, checks that it is statically linked, and smoke-tests it
 (natively on x86/x86_64, and under QEMU for the other 8 targets):
@@ -94,6 +96,8 @@ root to test the sockets. If it crashes or won't start, the binary doesn't match
   - `ROUTER_PORT` is enslaved to a bridge (or other master).
   - The WAN interface's MAC differs from the AT&T gateway's MAC.
   - No IPv4 default route exists on `WAN_PORT` or an interface stacked on it.
+  - `WAN_PORT` or `ROUTER_PORT` is administratively down (`ip link set <port> down`). `eap-proxy` waits and resumes once
+    it's up again. It exits only if the interface is removed.
   - The `--router-power` command failed or timed out.
 - **Status file:** written atomically whenever something changes, to `/run/eap-proxy/status.json` (or
   `/var/run/eap-proxy/status.json` where `/run` does not exist), unless `--no-status-file` is set. It records

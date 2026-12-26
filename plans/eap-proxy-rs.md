@@ -74,7 +74,8 @@ targets. give the binary a plethora of cli args ... get Neon's input".
      the first one, internet back about 7 s after "up" (DHCP and IPv6 included).
    - Finding: setting WAN_PORT admin-down makes the socket report POLLERR (`poll event 0x8 on fd 3`), and the process exits
      with status 1. While the port stayed down, systemd restarted it 21 times (RestartSec=2) until the port was up. A
-     plain unplug doesn't do this (carrier only). Better: keep running and wait for the port. Not fixed yet.
+     plain unplug doesn't do this (carrier only). Fixed 2026-12-26 (`9ad7b13`): it
+     warns, waits, and resumes; a removed interface still exits. Integration tests only, not real hardware yet.
    - [ ] Tag v0.1.0.
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both say it hasn't run on
    real hardware yet: drop that wording after step 6.
