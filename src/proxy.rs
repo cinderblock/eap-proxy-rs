@@ -18,6 +18,9 @@ use crate::{debug, error, info, trace, warn};
 
 pub static STOP: AtomicBool = AtomicBool::new(false);
 
+/// How often to look at a disabled port, to notice when it's enabled again (or removed).
+const DISABLED_PORT_CHECK: Duration = Duration::from_secs(1);
+
 pub struct Config {
     pub wan_port: String,
     pub router_port: String,
@@ -103,6 +106,8 @@ pub struct Proxy<'a> {
     counters: Counters,
     status_dirty: bool,
     recheck_soon: bool,
+    /// Whether the WAN port or the router port is disabled.
+    port_disabled: bool,
     power: Option<RouterPower>,
 }
 
@@ -135,6 +140,7 @@ impl<'a> Proxy<'a> {
             counters: Counters::default(),
             status_dirty: true,
             recheck_soon: false,
+            port_disabled: false,
             power,
         }
     }
@@ -206,6 +212,31 @@ impl<'a> Proxy<'a> {
         Ok(())
     }
 
+    /// Warn while a port is disabled. Its socket works again once it's enabled, so the relay waits; an error means the
+    /// interface is gone, and the caller exits so the service manager starts afresh.
+    fn check_ports(&mut self) -> io::Result<()> {
+        let ports = [
+            (
+                "wan-port-disabled",
+                self.cfg.wan_port.clone(),
+                self.wan_port.is_enabled()?,
+            ),
+            (
+                "router-port-disabled",
+                self.cfg.router_port.clone(),
+                self.router_port.is_enabled()?,
+            ),
+        ];
+        let disabled = ports.iter().any(|(_, _, enabled)| !enabled);
+        for (key, name, enabled) in ports {
+            let msg = (!enabled).then(|| format!("{name} is disabled: nothing is relayed until it's enabled again"));
+            self.set_warning(key, msg)?;
+        }
+        self.recheck_soon |= disabled != self.port_disabled;
+        self.port_disabled = disabled;
+        Ok(())
+    }
+
     fn check_bridge(&mut self) -> io::Result<()> {
         if !self.cfg.bridge_check {
             return Ok(());
@@ -240,6 +271,7 @@ impl<'a> Proxy<'a> {
     }
 
     fn periodic_checks(&mut self) -> io::Result<()> {
+        self.check_ports()?;
         self.check_bridge()?;
         self.check_wan()?;
         self.check_mac()
@@ -345,8 +377,11 @@ impl<'a> Proxy<'a> {
                 self.cfg.wan_port.clone(),
             ),
         };
-        let Some(rx) = port_in.recv()? else {
-            return Ok(());
+        let rx = match port_in.recv() {
+            Ok(Some(rx)) => rx,
+            Ok(None) => return Ok(()),
+            Err(e) if e.raw_os_error() == Some(libc::ENETDOWN) => return self.check_ports(),
+            Err(e) => return Err(e),
         };
         if self.cfg.hexdump {
             let hex: String = rx.frame.iter().map(|b| format!("{b:02x}")).collect();
@@ -402,7 +437,14 @@ impl<'a> Proxy<'a> {
                 From::Wan => &self.router_port,
                 From::Router => &self.wan_port,
             };
-            port_out.send(&out)?;
+            match port_out.send(&out) {
+                Ok(()) => {}
+                Err(e) if e.raw_os_error() == Some(libc::ENETDOWN) => {
+                    self.dropped(&name_in, &eap, "port disabled")?;
+                    return self.check_ports();
+                }
+                Err(e) => return Err(e),
+            }
             info!("{name_in}: {eap} > {name_out}");
         }
         match from {
@@ -468,6 +510,9 @@ impl<'a> Proxy<'a> {
             if let Some(w) = self.notifier.watchdog_interval {
                 wait = wait.min(w);
             }
+            if self.port_disabled {
+                wait = wait.min(DISABLED_PORT_CHECK);
+            }
             if let Some(s) = next_stats {
                 wait = wait.min(s.saturating_duration_since(Instant::now()));
             }
@@ -485,12 +530,18 @@ impl<'a> Proxy<'a> {
             }
             for (i, pfd) in fds.iter_mut().enumerate() {
                 let revents = std::mem::take(&mut pfd.revents);
-                if revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                if revents & libc::POLLERR != 0 {
+                    self.check_ports()?;
+                }
+                if revents & (libc::POLLHUP | libc::POLLNVAL) != 0 {
                     return Err(io::Error::other(format!("poll event {revents:#x} on fd {}", pfd.fd)));
                 }
                 if revents & libc::POLLIN != 0 {
                     self.on_frame(if i == 0 { From::Wan } else { From::Router })?;
                 }
+            }
+            if self.port_disabled {
+                self.check_ports()?;
             }
             if self.recheck_soon || Instant::now() >= next_check {
                 self.recheck_soon = false;

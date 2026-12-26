@@ -369,6 +369,58 @@ class Integration(unittest.TestCase):
         time.sleep(0.5)
         self.assert_relayed("bgw0", "nid0", eap_start())
 
+    # --- Disabled ports (Rust version) ---
+
+    def disable(self, dev):
+        self.addCleanup(run, "ip", "link", "set", dev, "up")
+        run("ip", "link", "set", dev, "down")
+
+    def test_disabled_port_is_waited_for(self):
+        for dev in ("wan0", "rtr0"):
+            with self.subTest(dev):
+                self.lines = []
+                self.start()
+                self.assert_relayed("bgw0", "nid0", eap_start())
+                self.disable(dev)
+                self.wait_for(dev + " is disabled")
+                self.read_status(until=lambda s: any("disabled" in w for w in s["warnings"]))
+                time.sleep(1.5)
+                self.assertIsNone(self.proc.poll())
+                run("ip", "link", "set", dev, "up")
+                self.wait_for("resolved: %s is disabled" % dev)
+                time.sleep(0.5)
+                self.assert_relayed("bgw0", "nid0", eap_start())
+                self.assert_relayed("nid0", "bgw0", eap_request_identity())
+                self.assertEqual(self.stop(), 0)
+
+    def test_frame_for_a_disabled_port_is_dropped(self):
+        # veth takes a disabled port's peer down too, but not the other pair.
+        self.start()
+        self.disable("wan0")
+        self.wait_for("wan0 is disabled")
+        self.sock("bgw0").send(eap_start())
+        self.wait_for("dropped (port disabled)")
+        self.assertIsNone(self.proc.poll())
+
+    def test_starts_with_a_disabled_port(self):
+        self.disable("wan0")
+        self.start()
+        self.wait_for("wan0 is disabled")
+        run("ip", "link", "set", "wan0", "up")
+        self.wait_for("resolved: wan0 is disabled")
+        time.sleep(0.5)
+        self.assert_relayed("bgw0", "nid0", eap_start())
+        self.assert_relayed("nid0", "bgw0", eap_request_identity())
+
+    def test_removed_port_exits(self):
+        run("ip", "link", "add", "gone0", "type", "veth", "peer", "name", "gone1")
+        run("ip", "link", "set", "gone0", "up")
+        self.start(ports=("wan0", "gone0"))
+        run("ip", "link", "del", "gone0")
+        self.assertEqual(self.proc.wait(5), 1)
+        self.proc.stderr.close()
+        self.proc = None
+
     # --- New in the Rust version ----------------------------------------------------------------------------------
 
     def test_responses_relayed_while_up(self):

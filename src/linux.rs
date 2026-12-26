@@ -90,6 +90,8 @@ const TP_STATUS_VLAN_VALID: u32 = 0x10;
 /// A packet socket that receives only 802.1X frames on one interface.
 pub struct LinuxPort {
     fd: OwnedFd,
+    dev: String,
+    index: u32,
 }
 
 const ETH_P_ALL: u16 = 0x0003;
@@ -202,7 +204,11 @@ impl LinuxPort {
         }
         setsockopt(&fd, libc::SOL_PACKET, libc::PACKET_ADD_MEMBERSHIP, &mreq)?;
         setsockopt(&fd, libc::SOL_PACKET, PACKET_AUXDATA, &(1 as libc::c_int))?;
-        Ok(Self { fd })
+        Ok(Self {
+            fd,
+            dev: dev.to_owned(),
+            index,
+        })
     }
 }
 
@@ -256,6 +262,32 @@ impl PacketPort for LinuxPort {
             return Err(io::Error::other(format!("sent {n} of {} bytes", frame.len())));
         }
         Ok(())
+    }
+
+    /// Disabling an interface (`ip link set DEV down`) sets ENETDOWN on its packet sockets. The kernel attaches them
+    /// again when it's enabled, so the socket stays good; only removing the interface detaches it for good.
+    fn is_enabled(&self) -> io::Result<bool> {
+        let mut err: libc::c_int = 0;
+        let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+        check(unsafe {
+            libc::getsockopt(
+                self.fd.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_ERROR,
+                (&mut err as *mut libc::c_int).cast(),
+                &mut len,
+            )
+        })?;
+        if err != 0 && err != libc::ENETDOWN {
+            return Err(io::Error::from_raw_os_error(err));
+        }
+        if ifindex(&self.dev)? != self.index {
+            return Err(io::Error::other(format!("{} was removed and created again", self.dev)));
+        }
+        let text = fs::read_to_string(Path::new(SYS_NET).join(&self.dev).join("flags"))?;
+        let flags = u32::from_str_radix(text.trim().trim_start_matches("0x"), 16)
+            .map_err(|e| io::Error::other(format!("{}: bad interface flags {text:?}: {e}", self.dev)))?;
+        Ok(flags & libc::IFF_UP as u32 != 0)
     }
 }
 

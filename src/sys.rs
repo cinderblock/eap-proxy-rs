@@ -23,6 +23,9 @@ pub trait PacketPort {
     /// The next frame; `None` for a frame this host sent itself.
     fn recv(&self) -> io::Result<Option<Received>>;
     fn send(&self, frame: &[u8]) -> io::Result<()>;
+    /// Clear any pending "network is down" error and say whether the interface is enabled. `Err` when the port can't
+    /// recover: the interface was removed (even if one with the same name has replaced it), or another socket error.
+    fn is_enabled(&self) -> io::Result<bool>;
 }
 
 /// An IPv4 default route.
