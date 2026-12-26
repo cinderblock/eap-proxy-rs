@@ -76,7 +76,7 @@ targets. give the binary a plethora of cli args ... get Neon's input".
      with status 1. While the port stayed down, systemd restarted it 21 times (RestartSec=2) until the port was up. A
      plain unplug doesn't do this (carrier only). Fixed 2026-12-26 (`9ad7b13`): it
      warns, waits, and resumes; a removed interface still exits. Integration tests only, not real hardware yet.
-   - [ ] Tag v0.1.0.
+   - [x] Tag v0.1.0: https://github.com/cinderblock/eap-proxy-rs/releases/tag/v0.1.0 (2026-12-26).
 7. [x] Linked from the Python fork (`6288f44`) and the blog post (`d162337`), live 2026-12-18. Both say it hasn't run on
    real hardware yet: drop that wording after step 6.
 8. [x] README rewritten by Gemini 4 Neon (2026-12-19), checked against the code. It also reworded the link in the
