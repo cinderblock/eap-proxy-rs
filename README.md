@@ -6,14 +6,14 @@ WAN port. The gateway sits on a spare port and only answers authentication; your
 and firewall.
 
 It is a single static Rust binary with no runtime dependencies (no Python, `iproute2`, or `ping`), built for common
-Linux router CPUs. It ports the Python [cinderblock/eap-proxy](https://github.com/cinderblock/eap-proxy) v2, which is in
-production on a UniFi gateway and started from Jay Soffian's
+Linux router CPUs. It ports the Python [cinderblock/eap-proxy](https://github.com/cinderblock/eap-proxy) v2, which ran
+in production on a UniFi gateway and started from Jay Soffian's
 [jaysoffian/eap_proxy](https://github.com/jaysoffian/eap_proxy). For background and a wiring diagram, see
 [AT&T Fiber, Your Own Router](https://arbitraryshit.com/posts/att-fiber-own-router/).
 
-**Status: v0.1, one real-hardware test so far.** On a UniFi UXG-Pro (`aarch64`) with a BGW320, a pre-release build
+**Status: v0.1, in use on one router.** On a UniFi UXG-Pro (`aarch64`) with a BGW320, a pre-release build
 relayed a real AT&T login: after the fiber port was disabled for 45 seconds and enabled again, the internet returned
-about 7 seconds later. It hasn't had long-term use yet, and two parts are untested on real hardware: waiting for a
+about 7 seconds later. v0.1.0 has run there since 2026-12-26. Two parts are untested on real hardware: waiting for a
 disabled port (new in v0.1.0) and `--router-power`. In CI, `x86_64` runs the integration suite, and the other targets
 only run `--self-test`, mostly under QEMU. Linux only for now; `src/sys.rs` defines the OS seam for a future BSD backend
 (pfSense, OPNsense).
